@@ -3,10 +3,13 @@ package br.maua.cic303;
 import java_cup.runtime.*;
 
 parser code {:
-    // Método chamado pelo CUP quando encontra um erro sintático
-    public void syntax_error(Symbol cur_token) {
-        throw new RuntimeException("Erro Sintático na linha " + cur_token.left + ", coluna " + cur_token.right);
-    }
+        // Tabela de símbolos simples: armazena valores Double por identificador
+        private java.util.Map<String, Double> symbolTable = new java.util.HashMap<>();
+
+        // Método chamado pelo CUP quando encontra um erro sintático
+        public void syntax_error(Symbol cur_token) {
+                throw new RuntimeException("Erro Sintático na linha " + cur_token.left + ", coluna " + cur_token.right);
+        }
 :}
 
 /* ========================================================================= */
@@ -16,7 +19,8 @@ parser code {:
 
 terminal IF, THEN, ELSE, WHILE;
 terminal ASSIGN, LPAREN, RPAREN, LBRACE, RBRACE, SEMI;
-terminal String ID, NUMBER;
+terminal String ID;
+terminal Double NUMBER;
 terminal String ADD_OP, MUL_OP, REL_OP;
 
 /* ========================================================================= */
@@ -33,7 +37,9 @@ non terminal expr;
 
 /* TODO 1: Declare a precedência para resolver a ambiguidade matemática. */
 /* Dica: O operador mais embaixo tem a MAIOR precedência!                */
-/* precedence left ... ; */
+precedence left ADD_OP;
+precedence left MUL_OP;
+precedence left REL_OP;
 
 /* ========================================================================= */
 /* REGRAS DA GRAMÁTICA                                                       */
@@ -42,20 +48,102 @@ non terminal expr;
 start with program;
 
 /* TODO 2: Como definir um programa que é uma lista de comandos? */
-program ::= /* Escreva a regra aqui */ ;
+program ::= stmt_list;
 
 /* TODO 3: Como definir uma lista recursiva no BNF? */
-stmt_list ::= /* Escreva a regra aqui */ ;
+stmt_list ::= stmt_list stmt
+            | stmt 
+            ;
 
 /* TODO 4: Declaração dos comandos (assign, if, while, block, null) */
-stmt ::= /* Escreva a regra aqui */ ;
+stmt ::= assign_stmt 
+        | if_stmt
+        | while_stmt
+        | block_stmt
+        | null_stmt
+        ;
 
-assign_stmt ::= ID ASSIGN expr SEMI ;
+assign_stmt ::= ID:idTok ASSIGN expr:exprVal SEMI
+                        {: 
+                                String id = (String)idTok;
+                                Double val = (Double)exprVal;
+                                symbolTable.put(id, val);
+                                RESULT = null; 
+                        :}
+                        ;
 
 /* TODO 5: Implemente o IF, WHILE, BLOCO e NULL */
-/* if_stmt ::= ... */
+if_stmt ::= IF LPAREN expr RPAREN THEN block_stmt 
+        | IF LPAREN expr RPAREN THEN block_stmt ELSE block_stmt
+        ;
+
+while_stmt ::= WHILE LPAREN expr RPAREN block_stmt
+            ;
+
+block_stmt ::= LBRACE stmt_list RBRACE
+            ;
+
+null_stmt ::= SEMI 
+            ;
 
 /* TODO 6: Regras de expressões (aritmética, relacional, etc) */
-expr ::= expr ADD_OP expr
-       /* Adicione MUL_OP, REL_OP, parenteses, NUMBER e ID */
-       ;
+expr ::= expr:e1 ADD_OP:op expr:e2
+                        {: 
+                                Double left = (Double)e1;
+                                Double right = (Double)e2;
+                                if (((String)op).equals("+")) RESULT = left + right;
+                                else RESULT = left - right;
+                        :}
+                | expr:e1 MUL_OP:op expr:e2
+                        {: 
+                                Double left = (Double)e1;
+                                Double right = (Double)e2;
+                                String o = (String)op;
+                                if (o.equals("*")) RESULT = left * right;
+                                else if (o.equals("/")) RESULT = left / right;
+                                else RESULT = left % right;
+                        :}
+                | expr:e1 REL_OP:op expr:e2
+                        {: 
+                                Double left = (Double)e1;
+                                Double right = (Double)e2;
+                                String o = (String)op;
+                                boolean r = false;
+                                if (o.equals("==")) r = left.equals(right);
+                                else if (o.equals("!=")) r = !left.equals(right);
+                                else if (o.equals("<")) r = left < right;
+                                else if (o.equals(">")) r = left > right;
+                                else if (o.equals("<=")) r = left <= right;
+                                else if (o.equals(">=")) r = left >= right;
+                                RESULT = r ? 1.0 : 0.0;
+                        :}
+                | NUMBER:n
+                        {: RESULT = n; :}
+                | LPAREN expr:e
+                        {: RESULT = e; :}
+                | ID:id REL_OP:op expr:e
+                        {: 
+                                String name = (String)id;
+                                Double v = symbolTable.get(name);
+                                if (v == null) v = 0.0;
+                                String o = (String)op;
+                                Double right = (Double)e;
+                                boolean r = false;
+                                if (o.equals("==")) r = v.equals(right);
+                                else if (o.equals("!=")) r = !v.equals(right);
+                                else if (o.equals("<")) r = v < right;
+                                else if (o.equals(">")) r = v > right;
+                                else if (o.equals("<=")) r = v <= right;
+                                else if (o.equals(">=")) r = v >= right;
+                                RESULT = r ? 1.0 : 0.0;
+                        :}
+                | ID:id
+                        {: 
+                                String name = (String)id;
+                                Double v = symbolTable.get(name);
+                                if (v == null){
+                                        System.out.println("Variável " + name + " não inicializada!");
+                                        RESULT = 0.0;
+                                } else RESULT = v;
+                        :}
+                ;
