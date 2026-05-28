@@ -1,13 +1,20 @@
 package br.maua.cic303;
 
 import java_cup.runtime.*;
+import br.maua.cic303.ast.*;
 
 parser code {:
-    // Método chamado pelo CUP quando encontra um erro sintático
+    // Esta variável guardará a raiz da árvore após o término da análise
+    public ASTNode root; 
+
     public void syntax_error(Symbol cur_token) {
-        throw new RuntimeException("Erro Sintático na linha " + cur_token.left + ", coluna " + cur_token.right);
+        throw new RuntimeException(
+            "Erro Sintático: token inesperado '" + cur_token.value +
+            "' na linha " + (cur_token.left + 1) +
+            ", coluna " + (cur_token.right + 1)
+        );
     }
-:}
+:};
 
 /* ========================================================================= */
 /* DECLARAÇÃO DOS TOKENS (TERMINAIS)                                         */
@@ -23,17 +30,24 @@ terminal String ADD_OP, MUL_OP, REL_OP;
 /* DECLARAÇÃO DOS NÃO-TERMINAIS (VARIÁVEIS DA GRAMÁTICA)                     */
 /* ========================================================================= */
 
-non terminal program, stmt_list, stmt;
-non terminal assign_stmt, if_stmt, while_stmt, block_stmt, null_stmt;
-non terminal expr;
+non terminal ASTNode program, stmt_list, stmt;
+non terminal ASTNode assign_stmt, if_stmt, while_stmt, block_stmt, null_stmt;
+non terminal ASTNode expr;
 
 /* ========================================================================= */
 /* PRECEDÊNCIA E ASSOCIATIVIDADE                                             */
 /* ========================================================================= */
 
-/* TODO 1: Declare a precedência para resolver a ambiguidade matemática. */
-/* Dica: O operador mais embaixo tem a MAIOR precedência!                */
-/* precedence left ... ; */
+/* TODO 1: Declare a precedência para resolver a ambiguidade matemática.     */
+/* Dica: O operador mais embaixo tem a MAIOR precedência!                    */
+/* precedence left ... ;                                                     */
+precedence left ADD_OP;
+precedence left MUL_OP;
+precedence left REL_OP;
+
+/* ========================================================================= */
+/* AÇÕES SEMÂNTICAS (IMPORTS DAS CLASSES DA AST)                            */
+/* ========================================================================= */
 
 /* ========================================================================= */
 /* REGRAS DA GRAMÁTICA                                                       */
@@ -41,22 +55,72 @@ non terminal expr;
 
 start with program;
 
+/* ========================================================================= */
+/* REGRAS GRAMATICAIS E AÇÕES SEMÂNTICAS (Construção da AST)                 */
+/* ========================================================================= */
+
+/* 1. O programa principal salva a lista de comandos na raiz do parser */
+program ::= stmt_list:e   {: root = e; :};
+
 /* TODO 2: Como definir um programa que é uma lista de comandos? */
-program ::= /* Escreva a regra aqui */ ;
+
 
 /* TODO 3: Como definir uma lista recursiva no BNF? */
-stmt_list ::= /* Escreva a regra aqui */ ;
+stmt_list ::= stmt:s
+            {: 
+                BlockNode b = new BlockNode();
+                if (s != null) b.addStatement(s);
+                RESULT = b;
+            :}
+            | stmt_list:list stmt:s
+            {: 
+                ((BlockNode) list).addStatement(s);
+                RESULT = list;
+            :}
+    ;
 
 /* TODO 4: Declaração dos comandos (assign, if, while, block, null) */
-stmt ::= /* Escreva a regra aqui */ ;
+stmt ::= assign_stmt:s    {: RESULT = s; :}
+        | if_stmt:s        {: RESULT = s; :}
+        | while_stmt:s     {: RESULT = s; :}
+        | block_stmt:s     {: RESULT = s; :}
+        | null_stmt        {: RESULT = null; :}
+    ;
 
-assign_stmt ::= ID ASSIGN expr SEMI ;
+assign_stmt ::= ID:i ASSIGN expr:e SEMI 
+        {: RESULT = new AssignNode(new IdentifierNode(i), e); :}
+    ;
 
 /* TODO 5: Implemente o IF, WHILE, BLOCO e NULL */
-/* if_stmt ::= ... */
+if_stmt ::= IF LPAREN expr:e1 RPAREN THEN block_stmt:b 
+            {: RESULT = new IfNode(e1, b, null); :} 
+        | IF LPAREN expr:e2 RPAREN THEN block_stmt:b1 ELSE block_stmt:b2
+            {: RESULT = new IfNode(e2, b1, b2); :} 
+    ;
+
+while_stmt ::= WHILE LPAREN expr:e RPAREN block_stmt:b
+            {: RESULT = new WhileNode(e, b); :}
+    ;
+
+block_stmt ::= LBRACE RBRACE
+        {: RESULT = new BlockNode(); :}
+        | LBRACE stmt_list:s RBRACE
+        {: RESULT = s; :}
+    ;
+
+null_stmt ::= SEMI 
+    ;
 
 /* TODO 6: Regras de expressões (aritmética, relacional, etc) */
-expr ::= expr ADD_OP expr
-       /* Adicione MUL_OP, REL_OP, parenteses, NUMBER e ID */
-       ;
-
+/* Adicione MUL_OP, REL_OP, parenteses, NUMBER e ID */
+expr ::= expr:e1 ADD_OP:op expr:e2 
+            {: RESULT = new BinOpNode(op, e1, e2); :} 
+        | expr:e1 MUL_OP:op expr:e2
+            {: RESULT = new BinOpNode(op, e1, e2); :}
+        | LPAREN expr:e RPAREN
+            {: RESULT = e; :}
+        | NUMBER:n
+            {: RESULT = new NumberNode(n); :}
+        | ID:id
+            {: RESULT = new IdentifierNode(id); :}
+    ;
